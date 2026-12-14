@@ -46,3 +46,8 @@ form textarea { min-height: 140px; }
 .notice { background: #e3f0ea; border-radius: 10px; padding: 12px; margin: 12px 0; font-size: 14px; }
 .site-footer { max-width: 640px; margin: 0 auto; padding: 20px 14px 40px; font-size: 12px; color: #5a6b72; }
 .stars { color: #e8a100; letter-spacing: 1px; }
+.admin-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.admin-actions button { flex: 1 1 auto; min-width: 0; }
+button.danger { background: #c0392b !important; color: #fff !important; font-weight: 700 !important; }
+button:disabled { opacity: .55; cursor: default; }
+.badge.danger-badge { background: #fdecec; color: #a11; }

@@ -184,6 +184,122 @@ async function viewPost(params) {
   };
 }
 
+// ---- 管理画面（#/admin） ----
+// トークンは sessionStorage にだけ保持し、同一オリジンへの x-admin-token ヘッダー以外では送らない。
+// URLには決して含めない。タブを閉じれば sessionStorage は消える。
+const ADMIN_TOKEN_KEY = 'sapotabi_admin_token';
+
+async function adminApi(path, opts = {}) {
+  const token = sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
+  const res = await fetch(path, {
+    ...opts,
+    headers: { ...(opts.headers || {}), 'x-admin-token': token },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 403) throw new Error('トークンが違います。RenderのEnvironment画面でADMIN_TOKENの値を確認してください。');
+  if (!res.ok) throw new Error(data.error || 'エラーが発生しました。少し時間をおいて試してください。');
+  return data;
+}
+
+function adminPostCard(p) {
+  return `<article class="card" data-admin-card="${p.id}">
+    <div>
+      <span class="badge">${esc(CATEGORY_LABELS[p.category] || p.category)}</span>
+      ${p.is_sample ? '<span class="badge sample">サンプル投稿</span>' : ''}
+      ${p.stadium_name ? `<span class="badge blue">${esc(p.stadium_name)}</span>` : ''}
+      ${p.reports ? `<span class="badge danger-badge">通報 ${p.reports}件</span>` : ''}
+    </div>
+    <h3>${esc(p.title)}</h3>
+    <div class="meta">ID: ${p.id}・${esc(p.nickname)} ${p.visit_date ? '・' + esc(p.visit_date) + '訪問' : ''} ${stars(p.rating)}・♥ ${p.likes}</div>
+    <p>${esc(p.body).replace(/\n/g, '<br>')}</p>
+    <div class="post-actions">
+      <button type="button" class="danger" data-admin-delete="${p.id}" data-title="${esc(p.title)}">この投稿を削除</button>
+    </div>
+  </article>`;
+}
+
+function viewAdmin() {
+  const saved = sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
+  app.innerHTML = `
+    <h2>管理画面</h2>
+    <p class="meta">運営者専用です。RenderのEnvironment画面にあるADMIN_TOKENの値を入力してください。トークンはこのタブの中だけに保存され、タブを閉じると消えます。</p>
+    <div id="admin-message"></div>
+    <form id="admin-form">
+      <label for="admin-token">ADMIN_TOKEN</label>
+      <input id="admin-token" type="password" autocomplete="current-password" value="${esc(saved)}" placeholder="トークンを貼り付け">
+      <div class="admin-actions">
+        <button type="submit" id="admin-load-reports">通報された投稿を表示</button>
+        <button type="button" class="secondary" id="admin-load-recent">最近の投稿を表示</button>
+        <button type="button" class="secondary" id="admin-clear-token">トークンを消去</button>
+      </div>
+    </form>
+    <div id="admin-list"></div>`;
+
+  const message = document.getElementById('admin-message');
+  const list = document.getElementById('admin-list');
+  const showMessage = (text, ok) => {
+    message.innerHTML = `<div class="${ok ? 'notice' : 'error'}">${esc(text)}</div>`;
+  };
+  const saveToken = () => {
+    const token = document.getElementById('admin-token').value.trim();
+    if (token) sessionStorage.setItem(ADMIN_TOKEN_KEY, token);
+    else sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+    return token;
+  };
+  const renderList = (posts, emptyText) => {
+    list.innerHTML = posts.length ? posts.map(adminPostCard).join('') : `<p>${esc(emptyText)}</p>`;
+    list.querySelectorAll('[data-admin-delete]').forEach(btn => {
+      btn.onclick = async () => {
+        if (!saveToken()) { showMessage('先にADMIN_TOKENを入力してください。', false); return; }
+        if (!confirm(`「${btn.dataset.title}」を削除しますか？\nこの操作は取り消せません。`)) return;
+        btn.disabled = true;
+        try {
+          await adminApi(`/api/posts/${btn.dataset.adminDelete}`, { method: 'DELETE' });
+          const card = list.querySelector(`[data-admin-card="${btn.dataset.adminDelete}"]`);
+          if (card) card.remove();
+          showMessage('投稿を削除しました。', true);
+        } catch (e) {
+          btn.disabled = false;
+          showMessage(e.message, false);
+        }
+      };
+    });
+  };
+
+  document.getElementById('admin-form').onsubmit = async e => {
+    e.preventDefault();
+    if (!saveToken()) { showMessage('ADMIN_TOKENを入力してください。', false); return; }
+    list.innerHTML = '<p>読み込み中…</p>';
+    try {
+      const { posts } = await adminApi('/api/admin/reports');
+      showMessage(posts.length ? `通報された投稿が${posts.length}件あります。` : '通報された投稿はありません。', true);
+      renderList(posts, '通報された投稿はありません。');
+    } catch (err) {
+      list.innerHTML = '';
+      showMessage(err.message, false);
+    }
+  };
+
+  document.getElementById('admin-load-recent').onclick = async () => {
+    saveToken();
+    list.innerHTML = '<p>読み込み中…</p>';
+    try {
+      const { posts } = await api('/api/posts');
+      showMessage(`最近の投稿を${posts.length}件表示しています。削除にはADMIN_TOKENが必要です。`, true);
+      renderList(posts, '投稿がありません。');
+    } catch (err) {
+      list.innerHTML = '';
+      showMessage(err.message, false);
+    }
+  };
+
+  document.getElementById('admin-clear-token').onclick = () => {
+    sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+    document.getElementById('admin-token').value = '';
+    showMessage('トークンを消去しました。', true);
+  };
+}
+
 const TERMS = `
   <h2>利用規約（ドラフト）</h2>
   <div class="card">
@@ -227,6 +343,7 @@ async function route() {
     else if (pathPart === '/stadiums') await viewStadiums(params);
     else if (pathPart.startsWith('/stadium/')) await viewStadium(pathPart.split('/')[2]);
     else if (pathPart === '/post') await viewPost(params);
+    else if (pathPart === '/admin') viewAdmin();
     else if (pathPart === '/terms') app.innerHTML = TERMS;
     else if (pathPart === '/privacy') app.innerHTML = PRIVACY;
     else app.innerHTML = '<p>ページが見つかりませんでした。</p>';
