@@ -1,8 +1,8 @@
 # Render Blueprint（無料枠）
-# 投稿データはTurso（無料クラウドDB）に保存するため、Render無料枠の
+# 投稿データはNeon（無料PostgresクラウドDB）に保存するため、Render無料枠の
 # 揮発性ファイルシステムでも投稿は消えません。
-# TURSO_DATABASE_URL / TURSO_AUTH_TOKEN はデプロイ時にRender画面で入力（sync: false）。
-# トークンは秘密情報: コードやGitHubに絶対に書かないこと。
+# DATABASE_URL はデプロイ時にRender画面で入力（sync: false）。
+# 接続文字列は秘密情報: コードやGitHubに絶対に書かないこと。
 services:
   - type: web
     name: sapotabi
@@ -15,7 +15,5 @@ services:
         value: "24"
       - key: ADMIN_TOKEN
         generateValue: true
-      - key: TURSO_DATABASE_URL
-        sync: false
-      - key: TURSO_AUTH_TOKEN
+      - key: DATABASE_URL
         sync: false
