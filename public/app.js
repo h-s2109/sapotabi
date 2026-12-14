@@ -1,0 +1,238 @@
+// サポ旅 公開版MVP フロントエンド（ハッシュルーティングSPA）
+// すべてのユーザー入力は esc() でエスケープしてから表示する（XSS対策）
+const app = document.getElementById('app');
+const CATEGORY_LABELS = { review: '観戦レポート', access: 'アクセス', food: 'スタグル', restaurant: '周辺グルメ', hotel: '宿泊' };
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function stars(r) {
+  if (!r) return '';
+  const n = Math.round(r);
+  return `<span class="stars">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
+}
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'エラーが発生しました');
+  return data;
+}
+
+function postCard(p, showStadium) {
+  return `<article class="card">
+    <div>
+      <span class="badge">${esc(CATEGORY_LABELS[p.category] || p.category)}</span>
+      ${p.is_sample ? '<span class="badge sample">サンプル投稿</span>' : ''}
+      ${showStadium && p.stadium_name ? `<a class="badge blue" href="#/stadium/${p.stadium_id}">${esc(p.stadium_name)}</a>` : ''}
+    </div>
+    <h3>${esc(p.title)}</h3>
+    <div class="meta">${esc(p.nickname)} ${p.visit_date ? '・' + esc(p.visit_date) + '訪問' : ''} ${stars(p.rating)}</div>
+    <p>${esc(p.body).replace(/\n/g, '<br>')}</p>
+    <div class="post-actions">
+      <button data-like="${p.id}">♥ <span>${p.likes}</span></button>
+      <button class="report" data-report="${p.id}">通報</button>
+    </div>
+  </article>`;
+}
+
+function bindPostActions() {
+  app.querySelectorAll('[data-like]').forEach(btn => {
+    btn.onclick = async () => {
+      try {
+        const r = await api(`/api/posts/${btn.dataset.like}/like`, { method: 'POST' });
+        btn.querySelector('span').textContent = r.likes;
+      } catch (e) { alert(e.message); }
+    };
+  });
+  app.querySelectorAll('[data-report]').forEach(btn => {
+    btn.onclick = async () => {
+      if (!confirm('この投稿を通報しますか？')) return;
+      try {
+        await api(`/api/posts/${btn.dataset.report}/report`, { method: 'POST' });
+        alert('通報を受け付けました。ありがとうございます。');
+      } catch (e) { alert(e.message); }
+    };
+  });
+}
+
+async function viewHome() {
+  app.innerHTML = `
+    <section class="hero">
+      <h1>アウェイ遠征の、不安をなくそう。</h1>
+      <p>実際に観戦に行ったサポーターの生の声。スタジアムの入り方、スタグル、帰り道まで、行った人だけが知っている情報を集めています。</p>
+    </section>
+    <form class="search-box" id="search-form">
+      <input id="search-input" type="search" placeholder="スタジアム名・クラブ名・地域で検索" aria-label="検索">
+      <button type="submit">検索</button>
+    </form>
+    <h2>みんなの声（新着）</h2>
+    <div id="feed">読み込み中…</div>`;
+  document.getElementById('search-form').onsubmit = e => {
+    e.preventDefault();
+    location.hash = '#/stadiums?q=' + encodeURIComponent(document.getElementById('search-input').value.trim());
+  };
+  const { posts } = await api('/api/posts');
+  document.getElementById('feed').innerHTML = posts.length
+    ? posts.map(p => postCard(p, true)).join('')
+    : '<p>まだ投稿がありません。最初の声を届けてみませんか？</p>';
+  bindPostActions();
+}
+
+async function viewStadiums(params) {
+  const q = params.get('q') || '';
+  app.innerHTML = `
+    <h2>スタジアムを探す</h2>
+    <form class="search-box" id="search-form">
+      <input id="search-input" type="search" placeholder="例：味スタ、ヨドコウ、関東" value="${esc(q)}" aria-label="検索">
+      <button type="submit">検索</button>
+    </form>
+    <div id="list">読み込み中…</div>`;
+  document.getElementById('search-form').onsubmit = e => {
+    e.preventDefault();
+    location.hash = '#/stadiums?q=' + encodeURIComponent(document.getElementById('search-input').value.trim());
+  };
+  const { stadiums } = await api('/api/stadiums' + (q ? '?q=' + encodeURIComponent(q) : ''));
+  document.getElementById('list').innerHTML = stadiums.length
+    ? stadiums.map(s => `<article class="card">
+        <h3><a href="#/stadium/${s.id}">${esc(s.name)}</a></h3>
+        <div class="meta">${esc(s.club)}（${esc(s.league)}）・${esc(s.prefecture)}</div>
+        <div class="meta">最寄り：${esc(s.nearest_station)}${s.walk_minutes ? ` 徒歩約${s.walk_minutes}分` : ''}／収容 ${s.capacity ? s.capacity.toLocaleString() + '人' : '—'}</div>
+      </article>`).join('')
+    : '<p>見つかりませんでした。別の言葉で検索してみてください。</p>';
+}
+
+function infoRow(label, value) {
+  return value ? `<tr><th>${esc(label)}</th><td>${esc(value)}</td></tr>` : '';
+}
+
+async function viewStadium(id) {
+  const { stadium: s, posts } = await api('/api/stadiums/' + id);
+  app.innerHTML = `
+    <h2>${esc(s.name)}</h2>
+    <div class="meta">${esc(s.club)}（${esc(s.league)}）・${esc(s.address || '')}</div>
+    <section class="card">
+      <table class="info-table">
+        ${infoRow('最寄り駅', s.nearest_station + (s.walk_minutes ? `（徒歩約${s.walk_minutes}分）` : ''))}
+        ${infoRow('収容人数', s.capacity ? s.capacity.toLocaleString() + '人' : '')}
+        ${infoRow('アクセス', s.access_note)}
+        ${infoRow('アウェイ入場ゲート', s.away_gate)}
+        ${infoRow('ビジター席', s.visitor_seat)}
+        ${infoRow('ユニフォーム着用', s.uniform_area)}
+        ${infoRow('再入場', s.reentry_note)}
+        ${infoRow('手荷物', s.baggage_note)}
+        ${infoRow('キャッシュレス', s.cashless_note)}
+        ${infoRow('帰りの情報', s.return_note)}
+        ${infoRow('混雑メモ', s.crowd_note)}
+        ${infoRow('宿泊エリア', s.hotel_area)}
+      </table>
+      ${s.info_verified_at ? `<p class="meta">公式情報の確認日：${esc(s.info_verified_at)}（変更される場合があります。最新情報は公式サイトでご確認ください）</p>` : ''}
+    </section>
+    <p><a class="btn" href="#/post?stadium=${s.id}">このスタジアムの声を投稿する</a></p>
+    <h2>行った人の声（${posts.length}件）</h2>
+    <div>${posts.length ? posts.map(p => postCard(p, false)).join('') : '<p>まだ投稿がありません。</p>'}</div>`;
+  bindPostActions();
+}
+
+async function viewPost(params) {
+  const preselect = params.get('stadium') || '';
+  const { stadiums } = await api('/api/stadiums');
+  app.innerHTML = `
+    <h2>行った人の声を投稿する</h2>
+    <p class="meta">アカウント登録は不要です。ニックネームだけで投稿できます。個人が特定される情報（本名・住所・電話番号など）は書かないでください。</p>
+    <div id="form-error"></div>
+    <form id="post-form">
+      <label>ニックネーム（20文字まで）</label>
+      <input name="nickname" maxlength="20" required placeholder="例：青赤旅人">
+      <label>スタジアム</label>
+      <select name="stadium_id" required>
+        <option value="">選択してください</option>
+        ${stadiums.map(s => `<option value="${s.id}" ${String(s.id) === preselect ? 'selected' : ''}>${esc(s.name)}（${esc(s.club)}）</option>`).join('')}
+      </select>
+      <label>カテゴリ</label>
+      <select name="category">
+        ${Object.entries(CATEGORY_LABELS).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}
+      </select>
+      <label>タイトル（60文字まで）</label>
+      <input name="title" maxlength="60" required placeholder="例：ビジター席からの見え方と帰りの混雑">
+      <label>本文（2000文字まで）</label>
+      <textarea name="body" maxlength="2000" required placeholder="実際に観戦に行って分かったことを教えてください。入場ゲートの場所、スタグルのおすすめ、帰りの混雑具合など。"></textarea>
+      <label>評価（任意）</label>
+      <select name="rating">
+        <option value="">評価しない</option>
+        <option value="5">★★★★★</option><option value="4">★★★★☆</option>
+        <option value="3">★★★☆☆</option><option value="2">★★☆☆☆</option><option value="1">★☆☆☆☆</option>
+      </select>
+      <label>訪問日（任意）</label>
+      <input name="visit_date" type="date">
+      <p style="margin-top:20px"><button type="submit">投稿する</button></p>
+    </form>`;
+  document.getElementById('post-form').onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    const payload = Object.fromEntries(f.entries());
+    try {
+      const { post } = await api('/api/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      location.hash = '#/stadium/' + post.stadium_id;
+    } catch (err) {
+      document.getElementById('form-error').innerHTML = `<div class="error">${esc(err.message)}</div>`;
+      window.scrollTo(0, 0);
+    }
+  };
+}
+
+const TERMS = `
+  <h2>利用規約（ドラフト）</h2>
+  <div class="card">
+  <p>※これは公開準備中のドラフトです。正式公開時に内容を確定します。</p>
+  <h3>1. サービスについて</h3>
+  <p>サポ旅は、サッカー観戦に行った人の体験談を共有する非公式のファンサービスです。Jリーグおよび各クラブとは関係ありません。掲載情報の正確性は保証されません。公式情報は各クラブ・Jリーグ公式サイトでご確認ください。</p>
+  <h3>2. 投稿について</h3>
+  <p>投稿はニックネームのみで匿名で行えます。以下の投稿は禁止します。</p>
+  <ul>
+    <li>他人を誹謗中傷する内容、差別的な内容</li>
+    <li>個人情報（本名・住所・電話番号・メールアドレス等）を含む内容</li>
+    <li>宣伝・勧誘・スパム、外部サイトへの誘導</li>
+    <li>チケットの転売・譲渡の勧誘</li>
+    <li>法令に違反する内容</li>
+  </ul>
+  <h3>3. 投稿の削除</h3>
+  <p>運営者は、規約に違反する投稿を通告なく削除できるものとします。通報機能から問題のある投稿をお知らせください。</p>
+  <h3>4. 免責</h3>
+  <p>本サービスの利用により生じた損害について、運営者は責任を負いません。サービスは予告なく変更・終了する場合があります。</p>
+  </div>`;
+
+const PRIVACY = `
+  <h2>プライバシーポリシー（ドラフト）</h2>
+  <div class="card">
+  <p>※これは公開準備中のドラフトです。正式公開時に内容を確定します。</p>
+  <h3>収集する情報</h3>
+  <p>本サービスはアカウント登録を必要としません。投稿時に保存されるのは、ニックネーム・投稿内容・評価・訪問日（任意）のみです。荒らし対策のため、投稿時のIPアドレスを一時的に（サーバーのメモリ上でのみ）利用しますが、データベースには保存しません。</p>
+  <h3>利用目的</h3>
+  <p>収集した情報は、投稿の表示とサービスの健全な運営（不正投稿の防止・削除）のためにのみ利用します。第三者に販売・提供することはありません。</p>
+  <h3>投稿の削除依頼</h3>
+  <p>ご自身の投稿や、個人情報を含む投稿の削除を希望される場合は、通報機能からお知らせください。</p>
+  </div>`;
+
+async function route() {
+  const hash = location.hash.slice(1) || '/';
+  const [pathPart, queryPart] = hash.split('?');
+  const params = new URLSearchParams(queryPart || '');
+  window.scrollTo(0, 0);
+  try {
+    if (pathPart === '/' || pathPart === '') await viewHome();
+    else if (pathPart === '/stadiums') await viewStadiums(params);
+    else if (pathPart.startsWith('/stadium/')) await viewStadium(pathPart.split('/')[2]);
+    else if (pathPart === '/post') await viewPost(params);
+    else if (pathPart === '/terms') app.innerHTML = TERMS;
+    else if (pathPart === '/privacy') app.innerHTML = PRIVACY;
+    else app.innerHTML = '<p>ページが見つかりませんでした。</p>';
+  } catch (e) {
+    app.innerHTML = `<div class="error">${esc(e.message)}</div>`;
+  }
+}
+window.addEventListener('hashchange', route);
+route();
