@@ -3,6 +3,57 @@
 const app = document.getElementById('app');
 const CATEGORY_LABELS = { review: '観戦レポート', access: 'アクセス', food: 'スタグル', restaurant: '周辺グルメ', hotel: '宿泊' };
 
+// クラブカラー（色のみ。エンブレム・ロゴは使用しない）: [メイン, サブ]
+const CLUB_COLORS = {
+  '浦和レッドダイヤモンズ': ['#d7000f', '#1a1a1a'],
+  'FC東京': ['#003da5', '#e60012'],
+  '横浜F・マリノス': ['#005bac', '#e60012'],
+  '鹿島アントラーズ': ['#a50034', '#001e41'],
+  '名古屋グランパス': ['#e60012', '#f39800'],
+  'アルビレックス新潟': ['#f08300', '#003da5'],
+  '清水エスパルス': ['#f08300', '#005bac'],
+  'ガンバ大阪': ['#004b8d', '#111111'],
+  'セレッソ大阪': ['#e4007f', '#001e41'],
+  'ヴィッセル神戸': ['#a50034', '#111111'],
+  'サンフレッチェ広島': ['#5b2c83', '#8e6bbf'],
+  'ベガルタ仙台': ['#e6b800', '#005bac'],
+  '北海道コンサドーレ札幌': ['#d7000f', '#111111'],
+  'サガン鳥栖': ['#009fe8', '#e4007f'],
+  'AC長野パルセイロ': ['#f08300', '#003da5'],
+  'ガイナーレ鳥取': ['#009944', '#005bac'],
+  '水戸ホーリーホック': ['#005bac', '#00a0e9'],
+  'ジェフユナイテッド市原・千葉': ['#e6b800', '#009944'],
+  '柏レイソル': ['#e6b800', '#111111'],
+  '東京ヴェルディ': ['#009944', '#006837'],
+  'FC町田ゼルビア': ['#004b8d', '#7fb2e5'],
+  '川崎フロンターレ': ['#00a0e9', '#111111'],
+  '京都サンガF.C.': ['#7b1e7a', '#e4007f'],
+  'ファジアーノ岡山': ['#8c1d40', '#f39800'],
+  'アビスパ福岡': ['#001e41', '#5b9bd5'],
+  'V・ファーレン長崎': ['#003da5', '#f39800'],
+};
+const DEFAULT_COLORS = ['#0b3d91', '#0b6e4f'];
+function clubColors(club) { return CLUB_COLORS[club] || DEFAULT_COLORS; }
+function clubStyle(club) {
+  const [c1, c2] = clubColors(club);
+  return `--club1:${c1};--club2:${c2}`;
+}
+function colorDots(club) {
+  const [c1, c2] = clubColors(club);
+  return `<span class="color-dots" aria-hidden="true"><span style="background:${c1}"></span><span style="background:${c2}"></span></span>`;
+}
+
+// 投稿カードの色付け用に stadium_id -> club をキャッシュ
+let stadiumClubMap = null;
+async function ensureStadiumClubMap() {
+  if (stadiumClubMap) return stadiumClubMap;
+  try {
+    const { stadiums } = await api('/api/stadiums');
+    stadiumClubMap = Object.fromEntries(stadiums.map(s => [s.id, s.club]));
+  } catch { stadiumClubMap = {}; }
+  return stadiumClubMap;
+}
+
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -18,16 +69,17 @@ async function api(path, opts) {
   return data;
 }
 
-function postCard(p, showStadium) {
-  return `<article class="card">
-    <div>
+function postCard(p, showStadium, club) {
+  const clubName = club || (stadiumClubMap && stadiumClubMap[p.stadium_id]) || '';
+  return `<article class="card post-card" style="${clubStyle(clubName)}">
+    <div class="badge-row">
       <span class="badge">${esc(CATEGORY_LABELS[p.category] || p.category)}</span>
       ${p.is_sample ? '<span class="badge sample">サンプル投稿</span>' : ''}
-      ${showStadium && p.stadium_name ? `<a class="badge blue" href="#/stadium/${p.stadium_id}">${esc(p.stadium_name)}</a>` : ''}
+      ${showStadium && p.stadium_name ? `<a class="badge stadium-badge" href="#/stadium/${p.stadium_id}">${colorDots(clubName)}${esc(p.stadium_name)}</a>` : ''}
     </div>
     <h3>${esc(p.title)}</h3>
-    <div class="meta">${esc(p.nickname)} ${p.visit_date ? '・' + esc(p.visit_date) + '訪問' : ''} ${stars(p.rating)}</div>
-    <p>${esc(p.body).replace(/\n/g, '<br>')}</p>
+    <div class="meta"><span class="nickname">${esc(p.nickname)}</span>${p.visit_date ? '・' + esc(p.visit_date) + '訪問' : ''} ${stars(p.rating)}</div>
+    <p class="post-body">${esc(p.body).replace(/\n/g, '<br>')}</p>
     <div class="post-actions">
       <button data-like="${p.id}">♥ <span>${p.likes}</span></button>
       <button class="report" data-report="${p.id}">通報</button>
@@ -58,8 +110,13 @@ function bindPostActions() {
 async function viewHome() {
   app.innerHTML = `
     <section class="hero">
+      <div class="hero-stripes" aria-hidden="true"></div>
       <h1>アウェイ遠征の、不安をなくそう。</h1>
       <p>実際に観戦に行ったサポーターの生の声。スタジアムの入り方、スタグル、帰り道まで、行った人だけが知っている情報を集めています。</p>
+      <div class="hero-actions">
+        <a class="hero-btn" href="#/stadiums">スタジアムを探す</a>
+        <a class="hero-btn ghost" href="#/post">行った声を投稿する</a>
+      </div>
     </section>
     <form class="search-box" id="search-form">
       <input id="search-input" type="search" placeholder="スタジアム名・クラブ名・地域で検索" aria-label="検索">
@@ -71,6 +128,7 @@ async function viewHome() {
     e.preventDefault();
     location.hash = '#/stadiums?q=' + encodeURIComponent(document.getElementById('search-input').value.trim());
   };
+  await ensureStadiumClubMap();
   const { posts } = await api('/api/posts');
   document.getElementById('feed').innerHTML = posts.length
     ? posts.map(p => postCard(p, true)).join('')
@@ -93,10 +151,15 @@ async function viewStadiums(params) {
   };
   const { stadiums } = await api('/api/stadiums' + (q ? '?q=' + encodeURIComponent(q) : ''));
   document.getElementById('list').innerHTML = stadiums.length
-    ? stadiums.map(s => `<article class="card">
-        <h3><a href="#/stadium/${s.id}">${esc(s.name)}</a></h3>
-        <div class="meta">${esc(s.club)}（${esc(s.league)}）・${esc(s.prefecture)}</div>
-        <div class="meta">最寄り：${esc(s.nearest_station)}${s.walk_minutes ? ` 徒歩約${s.walk_minutes}分` : ''}／収容 ${s.capacity ? s.capacity.toLocaleString() + '人' : '—'}</div>
+    ? stadiums.map(s => `<article class="card stadium-card" style="${clubStyle(s.club)}">
+        <a class="stadium-card-head" href="#/stadium/${s.id}">
+          <span class="stadium-card-club">${colorDots(s.club)}${esc(s.club)}<span class="league-tag">${esc(s.league)}</span></span>
+          <span class="stadium-card-name">${esc(s.name)}</span>
+        </a>
+        <div class="stadium-card-body">
+          <div class="meta">📍 ${esc(s.prefecture)}　🚉 ${esc(s.nearest_station)}${s.walk_minutes ? ` 徒歩約${s.walk_minutes}分` : ''}</div>
+          <div class="meta">収容 ${s.capacity ? s.capacity.toLocaleString() + '人' : '—'}</div>
+        </div>
       </article>`).join('')
     : '<p>見つかりませんでした。別の言葉で検索してみてください。</p>';
 }
@@ -108,9 +171,17 @@ function infoRow(label, value) {
 async function viewStadium(id) {
   const { stadium: s, posts } = await api('/api/stadiums/' + id);
   app.innerHTML = `
-    <h2>${esc(s.name)}</h2>
-    <div class="meta">${esc(s.club)}（${esc(s.league)}）・${esc(s.address || '')}</div>
-    <section class="card">
+    <section class="stadium-hero" style="${clubStyle(s.club)}">
+      <div class="hero-stripes" aria-hidden="true"></div>
+      <div class="stadium-hero-club">${colorDots(s.club)}${esc(s.club)}<span class="league-tag light">${esc(s.league)}</span></div>
+      <h2>${esc(s.name)}</h2>
+      <div class="stadium-hero-meta">${esc(s.address || '')}</div>
+      <div class="hero-pills">
+        <span>🚉 ${esc(s.nearest_station)}${s.walk_minutes ? ` 徒歩約${s.walk_minutes}分` : ''}</span>
+        ${s.capacity ? `<span>収容 ${s.capacity.toLocaleString()}人</span>` : ''}
+      </div>
+    </section>
+    <section class="card" style="${clubStyle(s.club)}">
       <table class="info-table">
         ${infoRow('最寄り駅', s.nearest_station + (s.walk_minutes ? `（徒歩約${s.walk_minutes}分）` : ''))}
         ${infoRow('収容人数', s.capacity ? s.capacity.toLocaleString() + '人' : '')}
@@ -127,9 +198,9 @@ async function viewStadium(id) {
       </table>
       ${s.info_verified_at ? `<p class="meta">公式情報の確認日：${esc(s.info_verified_at)}（変更される場合があります。最新情報は公式サイトでご確認ください）</p>` : ''}
     </section>
-    <p><a class="btn" href="#/post?stadium=${s.id}">このスタジアムの声を投稿する</a></p>
-    <h2>行った人の声（${posts.length}件）</h2>
-    <div>${posts.length ? posts.map(p => postCard(p, false)).join('') : '<p>まだ投稿がありません。</p>'}</div>`;
+    <p><a class="btn club-btn" style="${clubStyle(s.club)}" href="#/post?stadium=${s.id}">このスタジアムの声を投稿する</a></p>
+    <h2 class="section-title" style="${clubStyle(s.club)}">行った人の声（${posts.length}件）</h2>
+    <div>${posts.length ? posts.map(p => postCard(p, false, s.club)).join('') : '<p>まだ投稿がありません。</p>'}</div>`;
   bindPostActions();
 }
 
@@ -202,7 +273,8 @@ async function adminApi(path, opts = {}) {
 }
 
 function adminPostCard(p) {
-  return `<article class="card" data-admin-card="${p.id}">
+  const clubName = (stadiumClubMap && stadiumClubMap[p.stadium_id]) || '';
+  return `<article class="card post-card" style="${clubStyle(clubName)}" data-admin-card="${p.id}">
     <div>
       <span class="badge">${esc(CATEGORY_LABELS[p.category] || p.category)}</span>
       ${p.is_sample ? '<span class="badge sample">サンプル投稿</span>' : ''}
@@ -219,6 +291,7 @@ function adminPostCard(p) {
 }
 
 function viewAdmin() {
+  ensureStadiumClubMap();
   const saved = sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
   app.innerHTML = `
     <h2>管理画面</h2>
