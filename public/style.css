@@ -166,6 +166,7 @@ form textarea { min-height: 140px; }
   max-width: 640px; margin: 0 auto; padding: 22px 14px 48px;
   font-size: 12px; color: #5a6b72; border-top: 1px solid #dbe6df;
 }
+.footer-note { font-size: 11px; opacity: 0.85; }
 .stars { color: #e8a100; letter-spacing: 1px; white-space: nowrap; }
 .admin-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .admin-actions button { flex: 1 1 auto; min-width: 0; }

@@ -1,4 +1,4 @@
-// サポ旅 公開版MVP — Node.js標準ライブラリのみ（依存パッケージなし）
+// Jリーグ遠征掲示板 公開版MVP — Node.js標準ライブラリのみ（依存パッケージなし）
 // 起動: node server.js
 // DB: DATABASE_URL があれば Neon（Postgres、serverless HTTP query API）、
 //     TURSO_DATABASE_URL + TURSO_AUTH_TOKEN があれば Turso（libSQL HTTP API）、
@@ -378,7 +378,7 @@ const server = http.createServer(async (req, res) => {
 if (require.main === module) {
   initDb()
     .then(() => server.listen(PORT, () =>
-      console.log(`サポ旅 listening on http://localhost:${PORT} (db: ${db.mode})`)))
+      console.log(`Jリーグ遠征掲示板 listening on http://localhost:${PORT} (db: ${db.mode})`)))
     .catch(e => { console.error('DB初期化に失敗:', e); process.exit(1); });
 }
 
