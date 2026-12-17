@@ -13,8 +13,15 @@ a { color: #0b6e4f; }
   background: linear-gradient(90deg, #082f6e, #0b3d91 45%, #0b6e4f);
   box-shadow: 0 2px 10px rgba(8, 47, 110, .25);
 }
-.logo { color: #fff; font-weight: 800; font-size: 20px; text-decoration: none; letter-spacing: .04em; }
-.site-header nav a { color: #fff; text-decoration: none; margin-left: 14px; font-size: 14px; font-weight: 600; }
+.logo { color: #fff; font-weight: 800; font-size: 20px; text-decoration: none; letter-spacing: .04em; white-space: nowrap; }
+.site-header nav { display: flex; align-items: center; flex-wrap: nowrap; }
+.site-header nav a { color: #fff; text-decoration: none; margin-left: 12px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+@media (max-width: 430px) {
+  .site-header { padding: 10px 12px; }
+  .logo { font-size: 17px; }
+  .site-header nav a { margin-left: 9px; font-size: 13px; }
+  .nav-post { padding: 5px 9px; }
+}
 .nav-post { background: #fff; color: #0b6e4f !important; padding: 6px 12px; border-radius: 999px; font-weight: 700; box-shadow: 0 1px 4px rgba(0,0,0,.18); }
 .container { max-width: 640px; margin: 0 auto; padding: 16px 14px 48px; }
 
@@ -113,6 +120,8 @@ h2 { font-size: 18px; margin: 24px 0 10px; }
     color-mix(in srgb, var(--club2, #0b6e4f) 80%, #000));
 }
 .badge.danger-badge { background: #fdecec; color: #a11; }
+.badge.author-badge { background: #eef2f5; color: #33424c; border: 1px solid #d5dee4; vertical-align: 1px; }
+.badge.author-badge.neutral { color: #77828a; }
 
 /* ---- 投稿カード ---- */
 .post-card { border-left: 6px solid var(--club1, #0b6e4f); position: relative; }
@@ -128,6 +137,7 @@ h2 { font-size: 18px; margin: 24px 0 10px; }
   background: #eef4f1; color: #c2185b; padding: 6px 16px; font-size: 14px;
   border-radius: 999px; box-shadow: none; font-weight: 800;
 }
+.post-actions button.liked { background: #c2185b; color: #fff; }
 .post-actions button.report { color: #8a8a8a; font-weight: 400; margin-left: auto; }
 
 /* ---- スタジアム一覧カード ---- */
@@ -142,6 +152,45 @@ h2 { font-size: 18px; margin: 24px 0 10px; }
 .stadium-card-name { display: block; font-size: 18px; font-weight: 800; line-height: 1.4; margin-top: 2px; text-shadow: 0 1px 5px rgba(0,0,0,.3); overflow-wrap: anywhere; }
 .stadium-card-body { padding: 11px 16px 13px; }
 .stadium-card-body .meta { font-size: 13.5px; }
+
+/* ---- 探し方タブ（スタジアム／チーム） ---- */
+.search-tabs {
+  display: flex; gap: 6px; margin-bottom: 14px; background: #e3ece8;
+  padding: 5px; border-radius: 999px;
+}
+.search-tabs a {
+  flex: 1 1 0; min-width: 0; text-align: center; text-decoration: none;
+  color: #40545c; font-size: 14px; font-weight: 700;
+  padding: 8px 6px; border-radius: 999px; white-space: nowrap;
+}
+.search-tabs a.active { background: #fff; color: #0b3d91; box-shadow: 0 2px 7px rgba(11,61,145,.16); }
+
+/* ---- チーム一覧 ---- */
+.league-heading {
+  display: flex; align-items: baseline; gap: 8px;
+  font-size: 17px; margin: 22px 0 10px; padding-left: 10px;
+  border-left: 6px solid #0b6e4f;
+}
+.league-heading span { font-size: 12px; font-weight: 600; color: #5a6b72; }
+.team-card { display: block; padding: 0; overflow: hidden; text-decoration: none; color: inherit; }
+.team-card-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  color: #fff; padding: 12px 16px 10px;
+  background: linear-gradient(100deg,
+    color-mix(in srgb, var(--club1, #0b3d91) 72%, #000),
+    color-mix(in srgb, var(--club2, #0b6e4f) 72%, #000));
+}
+.team-card-club {
+  display: flex; align-items: center; gap: 6px; min-width: 0;
+  font-size: 17px; font-weight: 800; line-height: 1.4;
+  text-shadow: 0 1px 5px rgba(0,0,0,.3); overflow-wrap: anywhere;
+}
+.team-card-arrow { flex: none; font-size: 24px; font-weight: 800; line-height: 1; opacity: .9; }
+.team-card-body {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px;
+  padding: 10px 16px 12px;
+}
+.team-card-stadium { font-size: 14.5px; font-weight: 700; overflow-wrap: anywhere; }
 
 /* ---- 詳細情報テーブル ---- */
 .info-table { width: 100%; border-collapse: collapse; font-size: 14px; }

@@ -62,11 +62,36 @@ function stars(r) {
   const n = Math.round(r);
   return `<span class="stars">${'★'.repeat(n)}${'☆'.repeat(5 - n)}</span>`;
 }
-async function api(path, opts) {
-  const res = await fetch(path, opts);
+// いいねを1人1回にするための訪問者トークン（初回に生成して localStorage に保存）
+function visitorToken() {
+  try {
+    let t = localStorage.getItem('visitor_token');
+    if (!t) {
+      t = (crypto.randomUUID ? crypto.randomUUID()
+        : Array.from(crypto.getRandomValues(new Uint8Array(16)),
+            b => b.toString(16).padStart(2, '0')).join(''));
+      localStorage.setItem('visitor_token', t);
+    }
+    return t;
+  } catch { return ''; }
+}
+
+async function api(path, opts = {}) {
+  const headers = { ...(opts.headers || {}), 'x-visitor-token': visitorToken() };
+  const res = await fetch(path, { ...opts, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'エラーが発生しました');
   return data;
+}
+
+// 投稿者のサポーター所属クラブチップ（例：FC東京サポ）。未選択なら表示しない。
+function authorClubChip(p) {
+  if (!p.author_club) return '';
+  if (p.author_club === 'その他／中立') {
+    return '<span class="badge author-badge neutral">その他／中立</span>';
+  }
+  const dots = CLUB_COLORS[p.author_club] ? colorDots(p.author_club) : '';
+  return `<span class="badge author-badge${dots ? '' : ' neutral'}">${dots}${esc(p.author_club)}サポ</span>`;
 }
 
 function postCard(p, showStadium, club) {
@@ -78,10 +103,10 @@ function postCard(p, showStadium, club) {
       ${showStadium && p.stadium_name ? `<a class="badge stadium-badge" href="#/stadium/${p.stadium_id}">${colorDots(clubName)}${esc(p.stadium_name)}</a>` : ''}
     </div>
     <h3>${esc(p.title)}</h3>
-    <div class="meta"><span class="nickname">${esc(p.nickname)}</span>${p.visit_date ? '・' + esc(p.visit_date) + '訪問' : ''} ${stars(p.rating)}</div>
+    <div class="meta"><span class="nickname">${esc(p.nickname)}</span> ${authorClubChip(p)}${p.visit_date ? '・' + esc(p.visit_date) + '訪問' : ''} ${stars(p.rating)}</div>
     <p class="post-body">${esc(p.body).replace(/\n/g, '<br>')}</p>
     <div class="post-actions">
-      <button data-like="${p.id}">♥ <span>${p.likes}</span></button>
+      <button data-like="${p.id}" class="${p.liked ? 'liked' : ''}" aria-pressed="${p.liked ? 'true' : 'false'}" title="${p.liked ? 'いいねを取り消す' : 'いいね'}">♥ <span>${p.likes}</span></button>
       <button class="report" data-report="${p.id}">通報</button>
     </div>
   </article>`;
@@ -90,10 +115,16 @@ function postCard(p, showStadium, club) {
 function bindPostActions() {
   app.querySelectorAll('[data-like]').forEach(btn => {
     btn.onclick = async () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
       try {
         const r = await api(`/api/posts/${btn.dataset.like}/like`, { method: 'POST' });
         btn.querySelector('span').textContent = r.likes;
+        btn.classList.toggle('liked', !!r.liked);
+        btn.setAttribute('aria-pressed', r.liked ? 'true' : 'false');
+        btn.title = r.liked ? 'いいねを取り消す' : 'いいね';
       } catch (e) { alert(e.message); }
+      btn.disabled = false;
     };
   });
   app.querySelectorAll('[data-report]').forEach(btn => {
@@ -111,10 +142,11 @@ async function viewHome() {
   app.innerHTML = `
     <section class="hero">
       <div class="hero-stripes" aria-hidden="true"></div>
-      <h1>アウェイ遠征の、不安をなくそう。</h1>
-      <p>実際に観戦に行ったサポーターの生の声。スタジアムの入り方、スタグル、帰り道まで、行った人だけが知っている情報を集めています。</p>
+      <h1>アウェイ遠征の悩みをゼロに。</h1>
+      <p>Jリーグサポーターのための、遠征に特化した掲示板です。実際に現地へ行ったサポーターの声を集めています。あなたの遠征の声も、ぜひ書き込んでみてください。</p>
       <div class="hero-actions">
         <a class="hero-btn" href="#/stadiums">スタジアムを探す</a>
+        <a class="hero-btn ghost" href="#/teams">チームから探す</a>
         <a class="hero-btn ghost" href="#/post">行った声を投稿する</a>
       </div>
     </section>
@@ -136,10 +168,19 @@ async function viewHome() {
   bindPostActions();
 }
 
+// スタジアム／チームの探し方を切り替えるタブ
+function searchTabs(active) {
+  return `<nav class="search-tabs" aria-label="探し方">
+      <a href="#/stadiums" class="${active === 'stadiums' ? 'active' : ''}" ${active === 'stadiums' ? 'aria-current="page"' : ''}>スタジアムから探す</a>
+      <a href="#/teams" class="${active === 'teams' ? 'active' : ''}" ${active === 'teams' ? 'aria-current="page"' : ''}>チームから探す</a>
+    </nav>`;
+}
+
 async function viewStadiums(params) {
   const q = params.get('q') || '';
   app.innerHTML = `
     <h2>スタジアムを探す</h2>
+    ${searchTabs('stadiums')}
     <form class="search-box" id="search-form">
       <input id="search-input" type="search" placeholder="例：味スタ、ヨドコウ、関東" value="${esc(q)}" aria-label="検索">
       <button type="submit">検索</button>
@@ -162,6 +203,39 @@ async function viewStadiums(params) {
         </div>
       </article>`).join('')
     : '<p>見つかりませんでした。別の言葉で検索してみてください。</p>';
+}
+
+async function viewTeams() {
+  app.innerHTML = `
+    <h2>チームから探す</h2>
+    ${searchTabs('teams')}
+    <p class="meta">チームを選ぶと、そのホームスタジアムのページへ移動します。</p>
+    <div id="list">読み込み中…</div>`;
+  const { stadiums } = await api('/api/stadiums');
+  // リーグ別にグループ化（J1 → J2 → J3 → その他）。同一スタジアムを共有する
+  // クラブ（味の素スタジアムのFC東京／東京ヴェルディ等）は各行をそのまま出す。
+  const LEAGUE_ORDER = ['J1', 'J2', 'J3'];
+  const leagues = [...new Set(stadiums.map(s => s.league))].sort((a, b) => {
+    const ia = LEAGUE_ORDER.indexOf(a), ib = LEAGUE_ORDER.indexOf(b);
+    if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    return String(a).localeCompare(String(b), 'ja');
+  });
+  document.getElementById('list').innerHTML = stadiums.length
+    ? leagues.map(league => {
+        const teams = stadiums.filter(s => s.league === league);
+        return `<h3 class="league-heading">${esc(league)}<span>${teams.length}チーム</span></h3>` +
+          teams.map(s => `<a class="card team-card" style="${clubStyle(s.club)}" href="#/stadium/${s.id}">
+            <span class="team-card-head">
+              <span class="team-card-club">${colorDots(s.club)}${esc(s.club)}</span>
+              <span class="team-card-arrow" aria-hidden="true">›</span>
+            </span>
+            <span class="team-card-body">
+              <span class="team-card-stadium">🏟 ${esc(s.name)}</span>
+              <span class="meta">📍 ${esc(s.prefecture)}</span>
+            </span>
+          </a>`).join('');
+      }).join('')
+    : '<p>チームが見つかりませんでした。</p>';
 }
 
 function infoRow(label, value) {
@@ -207,6 +281,15 @@ async function viewStadium(id) {
 async function viewPost(params) {
   const preselect = params.get('stadium') || '';
   const { stadiums } = await api('/api/stadiums');
+  // サポーター所属クラブの選択肢（リーグ別）。前回選んだクラブを覚えておく。
+  let savedClub = '';
+  try { savedClub = localStorage.getItem('author_club') || ''; } catch {}
+  const clubOptions = ['J1', 'J2', 'J3'].map(league => {
+    const clubs = stadiums.filter(s => s.league === league).map(s => s.club);
+    if (!clubs.length) return '';
+    return `<optgroup label="${league}">${clubs.map(c =>
+      `<option value="${esc(c)}" ${c === savedClub ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>`;
+  }).join('');
   app.innerHTML = `
     <h2>行った人の声を投稿する</h2>
     <p class="meta">アカウント登録は不要です。ニックネームだけで投稿できます。個人が特定される情報（本名・住所・電話番号など）は書かないでください。</p>
@@ -214,6 +297,12 @@ async function viewPost(params) {
     <form id="post-form">
       <label>ニックネーム（20文字まで）</label>
       <input name="nickname" maxlength="20" required placeholder="例：青赤旅人">
+      <label>どこのサポーターですか？（任意）</label>
+      <select name="author_club">
+        <option value="" ${savedClub ? '' : 'selected'}>選択しない</option>
+        ${clubOptions}
+        <option value="その他／中立" ${savedClub === 'その他／中立' ? 'selected' : ''}>その他／中立</option>
+      </select>
       <label>スタジアム</label>
       <select name="stadium_id" required>
         <option value="">選択してください</option>
@@ -241,6 +330,10 @@ async function viewPost(params) {
     e.preventDefault();
     const f = new FormData(e.target);
     const payload = Object.fromEntries(f.entries());
+    try {
+      if (payload.author_club) localStorage.setItem('author_club', payload.author_club);
+      else localStorage.removeItem('author_club');
+    } catch {}
     try {
       const { post } = await api('/api/posts', {
         method: 'POST',
@@ -282,7 +375,7 @@ function adminPostCard(p) {
       ${p.reports ? `<span class="badge danger-badge">通報 ${p.reports}件</span>` : ''}
     </div>
     <h3>${esc(p.title)}</h3>
-    <div class="meta">ID: ${p.id}・${esc(p.nickname)} ${p.visit_date ? '・' + esc(p.visit_date) + '訪問' : ''} ${stars(p.rating)}・♥ ${p.likes}</div>
+    <div class="meta">ID: ${p.id}・${esc(p.nickname)} ${authorClubChip(p)}${p.visit_date ? '・' + esc(p.visit_date) + '訪問' : ''} ${stars(p.rating)}・♥ ${p.likes}</div>
     <p>${esc(p.body).replace(/\n/g, '<br>')}</p>
     <div class="post-actions">
       <button type="button" class="danger" data-admin-delete="${p.id}" data-title="${esc(p.title)}">この投稿を削除</button>
@@ -399,7 +492,7 @@ const PRIVACY = `
   <div class="card">
   <p>※これは公開準備中のドラフトです。正式公開時に内容を確定します。</p>
   <h3>収集する情報</h3>
-  <p>本サービスはアカウント登録を必要としません。投稿時に保存されるのは、ニックネーム・投稿内容・評価・訪問日（任意）のみです。荒らし対策のため、投稿時のIPアドレスを一時的に（サーバーのメモリ上でのみ）利用しますが、データベースには保存しません。</p>
+  <p>本サービスはアカウント登録を必要としません。投稿時に保存されるのは、ニックネーム・サポーターのクラブ（任意）・投稿内容・評価・訪問日（任意）のみです。荒らし対策のため、投稿時のIPアドレスを一時的に（サーバーのメモリ上でのみ）利用しますが、データベースには保存しません。</p>
   <h3>利用目的</h3>
   <p>収集した情報は、投稿の表示とサービスの健全な運営（不正投稿の防止・削除）のためにのみ利用します。第三者に販売・提供することはありません。</p>
   <h3>投稿の削除依頼</h3>
@@ -414,6 +507,7 @@ async function route() {
   try {
     if (pathPart === '/' || pathPart === '') await viewHome();
     else if (pathPart === '/stadiums') await viewStadiums(params);
+    else if (pathPart === '/teams') await viewTeams();
     else if (pathPart.startsWith('/stadium/')) await viewStadium(pathPart.split('/')[2]);
     else if (pathPart === '/post') await viewPost(params);
     else if (pathPart === '/admin') viewAdmin();
