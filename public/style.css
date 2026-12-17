@@ -165,6 +165,20 @@ h2 { font-size: 18px; margin: 24px 0 10px; }
 }
 .search-tabs a.active { background: #fff; color: #0b3d91; box-shadow: 0 2px 7px rgba(11,61,145,.16); }
 
+/* ---- リーグ絞り込みチップ ---- */
+.league-filter {
+  display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px;
+}
+.league-chip {
+  flex: 0 1 auto; min-width: 0; padding: 7px 18px; border-radius: 999px;
+  background: #fff; color: #40545c; border: 1.5px solid #c8d6cf;
+  font-size: 14px; font-weight: 700; box-shadow: none;
+}
+.league-chip.active {
+  background: linear-gradient(135deg, #0b3d91, #0b6e4f); color: #fff;
+  border-color: transparent; box-shadow: 0 2px 8px rgba(11,61,145,.28);
+}
+
 /* ---- チーム一覧 ---- */
 .league-heading {
   display: flex; align-items: baseline; gap: 8px;

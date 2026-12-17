@@ -168,6 +168,49 @@ async function viewHome() {
   bindPostActions();
 }
 
+// 都道府県の北→南の順序（JIS都道府県コード順）
+const PREFECTURE_ORDER = [
+  '北海道', '青森県', '岩手県', '宮城県', '秋田県', '山形県', '福島県',
+  '茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', '東京都', '神奈川県',
+  '新潟県', '富山県', '石川県', '福井県', '山梨県', '長野県', '岐阜県',
+  '静岡県', '愛知県', '三重県', '滋賀県', '京都府', '大阪府', '兵庫県',
+  '奈良県', '和歌山県', '鳥取県', '島根県', '岡山県', '広島県', '山口県',
+  '徳島県', '香川県', '愛媛県', '高知県', '福岡県', '佐賀県', '長崎県',
+  '熊本県', '大分県', '宮崎県', '鹿児島県', '沖縄県',
+];
+function prefectureIndex(p) {
+  const i = PREFECTURE_ORDER.indexOf(p);
+  return i === -1 ? 99 : i;
+}
+// 北（北海道）→南（沖縄）の順に並べ替える。同県内はクラブ名順。
+function sortNorthSouth(list) {
+  return [...list].sort((a, b) =>
+    prefectureIndex(a.prefecture) - prefectureIndex(b.prefecture) ||
+    String(a.club).localeCompare(String(b.club), 'ja') ||
+    String(a.name).localeCompare(String(b.name), 'ja'));
+}
+
+// リーグ絞り込みチップ（全て / J1 / J2 / J3）
+const LEAGUE_FILTERS = [['all', '全て'], ['J1', 'J1'], ['J2', 'J2'], ['J3', 'J3']];
+function leagueFilterChips(active) {
+  return `<div class="league-filter" role="group" aria-label="リーグで絞り込む">` +
+    LEAGUE_FILTERS.map(([value, label]) =>
+      `<button type="button" class="league-chip${value === active ? ' active' : ''}" data-league="${value}" aria-pressed="${value === active ? 'true' : 'false'}">${label}</button>`
+    ).join('') + `</div>`;
+}
+function bindLeagueFilter(onChange) {
+  app.querySelectorAll('.league-chip').forEach(chip => {
+    chip.onclick = () => {
+      app.querySelectorAll('.league-chip').forEach(c => {
+        const on = c === chip;
+        c.classList.toggle('active', on);
+        c.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      onChange(chip.dataset.league);
+    };
+  });
+}
+
 // スタジアム／チームの探し方を切り替えるタブ
 function searchTabs(active) {
   return `<nav class="search-tabs" aria-label="探し方">
@@ -185,14 +228,18 @@ async function viewStadiums(params) {
       <input id="search-input" type="search" placeholder="例：味スタ、ヨドコウ、関東" value="${esc(q)}" aria-label="検索">
       <button type="submit">検索</button>
     </form>
+    ${leagueFilterChips('all')}
     <div id="list">読み込み中…</div>`;
   document.getElementById('search-form').onsubmit = e => {
     e.preventDefault();
     location.hash = '#/stadiums?q=' + encodeURIComponent(document.getElementById('search-input').value.trim());
   };
   const { stadiums } = await api('/api/stadiums' + (q ? '?q=' + encodeURIComponent(q) : ''));
-  document.getElementById('list').innerHTML = stadiums.length
-    ? stadiums.map(s => `<article class="card stadium-card" style="${clubStyle(s.club)}">
+  const sorted = sortNorthSouth(stadiums);
+  const renderList = league => {
+    const filtered = league === 'all' ? sorted : sorted.filter(s => s.league === league);
+    document.getElementById('list').innerHTML = filtered.length
+      ? filtered.map(s => `<article class="card stadium-card" style="${clubStyle(s.club)}">
         <a class="stadium-card-head" href="#/stadium/${s.id}">
           <span class="stadium-card-club">${colorDots(s.club)}${esc(s.club)}<span class="league-tag">${esc(s.league)}</span></span>
           <span class="stadium-card-name">${esc(s.name)}</span>
@@ -202,7 +249,10 @@ async function viewStadiums(params) {
           <div class="meta">収容 ${s.capacity ? s.capacity.toLocaleString() + '人' : '—'}</div>
         </div>
       </article>`).join('')
-    : '<p>見つかりませんでした。別の言葉で検索してみてください。</p>';
+      : '<p>見つかりませんでした。検索の言葉やリーグの絞り込みを変えてみてください。</p>';
+  };
+  renderList('all');
+  bindLeagueFilter(renderList);
 }
 
 async function viewTeams() {
@@ -210,21 +260,25 @@ async function viewTeams() {
     <h2>チームから探す</h2>
     ${searchTabs('teams')}
     <p class="meta">チームを選ぶと、そのホームスタジアムのページへ移動します。</p>
+    ${leagueFilterChips('all')}
     <div id="list">読み込み中…</div>`;
   const { stadiums } = await api('/api/stadiums');
   // リーグ別にグループ化（J1 → J2 → J3 → その他）。同一スタジアムを共有する
   // クラブ（味の素スタジアムのFC東京／東京ヴェルディ等）は各行をそのまま出す。
+  // 各リーグ内は北（北海道）→南（沖縄）の順。
   const LEAGUE_ORDER = ['J1', 'J2', 'J3'];
   const leagues = [...new Set(stadiums.map(s => s.league))].sort((a, b) => {
     const ia = LEAGUE_ORDER.indexOf(a), ib = LEAGUE_ORDER.indexOf(b);
     if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
     return String(a).localeCompare(String(b), 'ja');
   });
-  document.getElementById('list').innerHTML = stadiums.length
-    ? leagues.map(league => {
-        const teams = stadiums.filter(s => s.league === league);
-        return `<h3 class="league-heading">${esc(league)}<span>${teams.length}チーム</span></h3>` +
-          teams.map(s => `<a class="card team-card" style="${clubStyle(s.club)}" href="#/stadium/${s.id}">
+  const renderList = filter => {
+    const shown = filter === 'all' ? leagues : leagues.filter(l => l === filter);
+    document.getElementById('list').innerHTML = stadiums.length && shown.length
+      ? shown.map(league => {
+          const teams = sortNorthSouth(stadiums.filter(s => s.league === league));
+          return `<h3 class="league-heading">${esc(league)}<span>${teams.length}チーム</span></h3>` +
+            teams.map(s => `<a class="card team-card" style="${clubStyle(s.club)}" href="#/stadium/${s.id}">
             <span class="team-card-head">
               <span class="team-card-club">${colorDots(s.club)}${esc(s.club)}</span>
               <span class="team-card-arrow" aria-hidden="true">›</span>
@@ -234,8 +288,11 @@ async function viewTeams() {
               <span class="meta">📍 ${esc(s.prefecture)}</span>
             </span>
           </a>`).join('');
-      }).join('')
-    : '<p>チームが見つかりませんでした。</p>';
+        }).join('')
+      : '<p>チームが見つかりませんでした。</p>';
+  };
+  renderList('all');
+  bindLeagueFilter(renderList);
 }
 
 function infoRow(label, value) {
