@@ -32,6 +32,35 @@ const CLUB_COLORS = {
   'アビスパ福岡': ['#001e41', '#5b9bd5'],
   'V・ファーレン長崎': ['#003da5', '#f39800'],
 };
+// クラブ公式サイト（2026-12-17確認）
+const CLUB_OFFICIAL_URLS = {
+  '浦和レッドダイヤモンズ': 'https://www.urawa-reds.co.jp/',
+  'FC東京': 'https://www.fctokyo.co.jp/',
+  '横浜F・マリノス': 'https://www.f-marinos.com/',
+  '鹿島アントラーズ': 'https://www.antlers.co.jp/',
+  '名古屋グランパス': 'https://nagoya-grampus.jp/',
+  'アルビレックス新潟': 'https://www.albirex.co.jp/',
+  '清水エスパルス': 'https://www.s-pulse.co.jp/',
+  'ガンバ大阪': 'https://www.gamba-osaka.net/',
+  'セレッソ大阪': 'https://www.cerezo.jp/',
+  'ヴィッセル神戸': 'https://www.vissel-kobe.co.jp/',
+  'サンフレッチェ広島': 'https://www.sanfrecce.co.jp/',
+  'ベガルタ仙台': 'https://www.vegalta.co.jp/',
+  '北海道コンサドーレ札幌': 'https://www.consadole-sapporo.jp/',
+  'サガン鳥栖': 'https://www.sagan-tosu.net/',
+  'AC長野パルセイロ': 'https://parceiro.co.jp/',
+  'ガイナーレ鳥取': 'https://www.gainare.co.jp/',
+  '水戸ホーリーホック': 'https://www.mito-hollyhock.net/',
+  'ジェフユナイテッド市原・千葉': 'https://jefunited.co.jp/',
+  '柏レイソル': 'https://www.reysol.co.jp/',
+  '東京ヴェルディ': 'https://www.verdy.co.jp/',
+  'FC町田ゼルビア': 'https://www.zelvia.co.jp/',
+  '川崎フロンターレ': 'https://www.frontale.co.jp/',
+  '京都サンガF.C.': 'https://www.sanga-fc.jp/',
+  'ファジアーノ岡山': 'https://www.fagiano-okayama.com/',
+  'アビスパ福岡': 'https://www.avispa.co.jp/',
+  'V・ファーレン長崎': 'https://www.v-varen.com/',
+};
 const DEFAULT_COLORS = ['#0b3d91', '#0b6e4f'];
 function clubColors(club) { return CLUB_COLORS[club] || DEFAULT_COLORS; }
 function clubStyle(club) {
@@ -96,13 +125,13 @@ function authorClubChip(p) {
 
 function postCard(p, showStadium, club) {
   const clubName = club || (stadiumClubMap && stadiumClubMap[p.stadium_id]) || '';
-  return `<article class="card post-card" style="${clubStyle(clubName)}">
+  return `<article class="card post-card clickable" style="${clubStyle(clubName)}" data-post-link="${p.id}">
     <div class="badge-row">
       <span class="badge">${esc(CATEGORY_LABELS[p.category] || p.category)}</span>
       ${p.is_sample ? '<span class="badge sample">サンプル投稿</span>' : ''}
       ${showStadium && p.stadium_name ? `<a class="badge stadium-badge" href="#/stadium/${p.stadium_id}">${colorDots(clubName)}${esc(p.stadium_name)}</a>` : ''}
     </div>
-    <h3>${esc(p.title)}</h3>
+    <h3><a class="post-title-link" href="#/posts/${p.id}">${esc(p.title)}</a></h3>
     <div class="meta"><span class="nickname">${esc(p.nickname)}</span> ${authorClubChip(p)}${p.visit_date ? '・' + esc(p.visit_date) + '訪問' : ''} ${stars(p.rating)}</div>
     <p class="post-body">${esc(p.body).replace(/\n/g, '<br>')}</p>
     <div class="post-actions">
@@ -112,7 +141,19 @@ function postCard(p, showStadium, club) {
   </article>`;
 }
 
+// 投稿カード全体を押したら詳細画面へ。カード内のリンク・ボタン
+// （スタジアム名、いいね、通報、削除）はそれぞれの動作を優先する。
+function bindPostCardLinks(root = app) {
+  root.querySelectorAll('[data-post-link]').forEach(card => {
+    card.onclick = e => {
+      if (e.target.closest('a, button')) return;
+      location.hash = '#/posts/' + card.dataset.postLink;
+    };
+  });
+}
+
 function bindPostActions() {
+  bindPostCardLinks();
   app.querySelectorAll('[data-like]').forEach(btn => {
     btn.onclick = async () => {
       if (btn.disabled) return;
@@ -182,10 +223,23 @@ function prefectureIndex(p) {
   const i = PREFECTURE_ORDER.indexOf(p);
   return i === -1 ? 99 : i;
 }
-// 北（北海道）→南（沖縄）の順に並べ替える。同県内はクラブ名順。
+// 並び順の個別指定（H.S指定 2026-12-17）
+// 東京: FC東京→東京ヴェルディ→FC町田ゼルビア / 神奈川: 横浜F・マリノス→川崎フロンターレ
+// 九州: V・ファーレン長崎→アビスパ福岡（都道府県順を上書きして長崎を福岡の位置に置く）
+const CLUB_SORT_PRIORITY = {
+  'FC東京': 0, '東京ヴェルディ': 1, 'FC町田ゼルビア': 2,
+  '横浜F・マリノス': 0, '川崎フロンターレ': 1,
+  'V・ファーレン長崎': 0, 'アビスパ福岡': 1,
+};
+function sortPrefectureIndex(s) {
+  if (s.club === 'V・ファーレン長崎') return prefectureIndex('福岡県');
+  return prefectureIndex(s.prefecture);
+}
+// 北（北海道）→南（沖縄）の順に並べ替える。同県内は個別指定→クラブ名順。
 function sortNorthSouth(list) {
   return [...list].sort((a, b) =>
-    prefectureIndex(a.prefecture) - prefectureIndex(b.prefecture) ||
+    sortPrefectureIndex(a) - sortPrefectureIndex(b) ||
+    (CLUB_SORT_PRIORITY[a.club] ?? 50) - (CLUB_SORT_PRIORITY[b.club] ?? 50) ||
     String(a.club).localeCompare(String(b.club), 'ja') ||
     String(a.name).localeCompare(String(b.name), 'ja'));
 }
@@ -310,6 +364,7 @@ async function viewStadium(id) {
       <div class="hero-pills">
         <span>🚉 ${esc(s.nearest_station)}${s.walk_minutes ? ` 徒歩約${s.walk_minutes}分` : ''}</span>
         ${s.capacity ? `<span>収容 ${s.capacity.toLocaleString()}人</span>` : ''}
+        ${CLUB_OFFICIAL_URLS[s.club] ? `<a class="official-link" href="${CLUB_OFFICIAL_URLS[s.club]}" target="_blank" rel="noopener noreferrer">${esc(s.club)}公式サイト ↗</a>` : ''}
       </div>
     </section>
     <section class="card" style="${clubStyle(s.club)}">
@@ -332,6 +387,38 @@ async function viewStadium(id) {
     <p><a class="btn club-btn" style="${clubStyle(s.club)}" href="#/post?stadium=${s.id}">このスタジアムの声を投稿する</a></p>
     <h2 class="section-title" style="${clubStyle(s.club)}">行った人の声（${posts.length}件）</h2>
     <div>${posts.length ? posts.map(p => postCard(p, false, s.club)).join('') : '<p>まだ投稿がありません。</p>'}</div>`;
+  bindPostActions();
+}
+
+async function viewPostDetail(id) {
+  let p;
+  try {
+    ({ post: p } = await api('/api/posts/' + encodeURIComponent(id)));
+  } catch (e) {
+    app.innerHTML = `
+      <p><a class="back-link" href="#/">← フィードへ戻る</a></p>
+      <div class="error">${esc(e.message)}</div>
+      <p><a class="btn" href="#/">トップへ戻る</a></p>`;
+    return;
+  }
+  const clubName = p.stadium_club || '';
+  app.innerHTML = `
+    <p><a class="back-link" href="#/">← フィードへ戻る</a></p>
+    <article class="card post-card post-detail" style="${clubStyle(clubName)}">
+      <div class="badge-row">
+        <span class="badge">${esc(CATEGORY_LABELS[p.category] || p.category)}</span>
+        ${p.is_sample ? '<span class="badge sample">サンプル投稿</span>' : ''}
+        ${p.stadium_name ? `<a class="badge stadium-badge" href="#/stadium/${p.stadium_id}">${colorDots(clubName)}${esc(p.stadium_name)}</a>` : ''}
+      </div>
+      <h2>${esc(p.title)}</h2>
+      <div class="meta"><span class="nickname">${esc(p.nickname)}</span> ${authorClubChip(p)}${p.visit_date ? '・' + esc(p.visit_date) + '訪問' : ''} ${stars(p.rating)}</div>
+      <p class="post-body">${esc(p.body).replace(/\n/g, '<br>')}</p>
+      <div class="post-actions">
+        <button data-like="${p.id}" class="${p.liked ? 'liked' : ''}" aria-pressed="${p.liked ? 'true' : 'false'}" title="${p.liked ? 'いいねを取り消す' : 'いいね'}">♥ <span>${p.likes}</span></button>
+        <button class="report" data-report="${p.id}">通報</button>
+      </div>
+    </article>
+    ${p.stadium_name ? `<p><a class="btn club-btn" style="${clubStyle(clubName)}" href="#/stadium/${p.stadium_id}">${esc(p.stadium_name)}のページを見る</a></p>` : ''}`;
   bindPostActions();
 }
 
@@ -424,14 +511,14 @@ async function adminApi(path, opts = {}) {
 
 function adminPostCard(p) {
   const clubName = (stadiumClubMap && stadiumClubMap[p.stadium_id]) || '';
-  return `<article class="card post-card" style="${clubStyle(clubName)}" data-admin-card="${p.id}">
+  return `<article class="card post-card clickable" style="${clubStyle(clubName)}" data-admin-card="${p.id}" data-post-link="${p.id}">
     <div>
       <span class="badge">${esc(CATEGORY_LABELS[p.category] || p.category)}</span>
       ${p.is_sample ? '<span class="badge sample">サンプル投稿</span>' : ''}
       ${p.stadium_name ? `<span class="badge blue">${esc(p.stadium_name)}</span>` : ''}
       ${p.reports ? `<span class="badge danger-badge">通報 ${p.reports}件</span>` : ''}
     </div>
-    <h3>${esc(p.title)}</h3>
+    <h3><a class="post-title-link" href="#/posts/${p.id}">${esc(p.title)}</a></h3>
     <div class="meta">ID: ${p.id}・${esc(p.nickname)} ${authorClubChip(p)}${p.visit_date ? '・' + esc(p.visit_date) + '訪問' : ''} ${stars(p.rating)}・♥ ${p.likes}</div>
     <p>${esc(p.body).replace(/\n/g, '<br>')}</p>
     <div class="post-actions">
@@ -471,6 +558,7 @@ function viewAdmin() {
   };
   const renderList = (posts, emptyText) => {
     list.innerHTML = posts.length ? posts.map(adminPostCard).join('') : `<p>${esc(emptyText)}</p>`;
+    bindPostCardLinks(list);
     list.querySelectorAll('[data-admin-delete]').forEach(btn => {
       btn.onclick = async () => {
         if (!saveToken()) { showMessage('先にADMIN_TOKENを入力してください。', false); return; }
@@ -567,6 +655,7 @@ async function route() {
     else if (pathPart === '/teams') await viewTeams();
     else if (pathPart.startsWith('/stadium/')) await viewStadium(pathPart.split('/')[2]);
     else if (pathPart === '/post') await viewPost(params);
+    else if (pathPart.startsWith('/posts/')) await viewPostDetail(pathPart.split('/')[2]);
     else if (pathPart === '/admin') viewAdmin();
     else if (pathPart === '/terms') app.innerHTML = TERMS;
     else if (pathPart === '/privacy') app.innerHTML = PRIVACY;

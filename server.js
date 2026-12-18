@@ -346,6 +346,16 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { posts });
     }
 
+    const postMatch = url.pathname.match(/^\/api\/posts\/(\d+)$/);
+    if (postMatch && req.method === 'GET') {
+      const { rows } = await db.execute('SELECT * FROM posts WHERE id = ?', [Number(postMatch[1])]);
+      if (!rows.length) return sendJson(res, 404, { error: '投稿が見つかりませんでした。削除された可能性があります。' });
+      const stadium = stadiumById.get(rows[0].stadium_id) || {};
+      const post = { ...rows[0], stadium_name: stadium.name || '', stadium_club: stadium.club || '' };
+      await attachLiked([post], visitorToken(req, ip, url.searchParams.get('visitor')));
+      return sendJson(res, 200, { post });
+    }
+
     if (url.pathname === '/api/posts' && req.method === 'POST') {
       if (!rateLimit(ip, 'post', 5, 60 * 60 * 1000)) {
         return sendJson(res, 429, { error: '投稿が多すぎます。少し時間をおいてください。' });
