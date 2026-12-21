@@ -246,3 +246,8 @@ form textarea { min-height: 140px; }
 .admin-actions button { flex: 1 1 auto; min-width: 0; }
 button.danger { background: #c0392b !important; color: #fff !important; font-weight: 700 !important; }
 button:disabled { opacity: .55; cursor: default; }
+
+/* ---- 投稿の並べ替え・絞り込み ---- */
+.post-controls { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 14px; }
+.post-controls label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; font-weight: 700; color: #43565f; flex: 1 1 150px; }
+.post-controls select { padding: 9px 10px; border: 1.5px solid #cfdcd4; border-radius: 10px; background: #fff; font-size: 14px; color: #1c2b33; }

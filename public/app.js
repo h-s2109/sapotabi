@@ -179,6 +179,48 @@ function bindPostActions() {
   });
 }
 
+// 投稿一覧の並べ替え（新着順／いいね順）と、投稿者の応援クラブでの絞り込み。
+// サポーターは自分と同じクラブのサポーターの声を大事にしたい、という気づきから。
+function postControlsHtml(posts) {
+  const clubs = [...new Set(posts.map(p => p.author_club).filter(Boolean))];
+  let saved = '';
+  try { saved = localStorage.getItem('author_club') || ''; } catch {}
+  const mine = saved && clubs.includes(saved) ? saved : '';
+  return `<div class="post-controls">
+    <label>並べ替え
+      <select id="post-sort">
+        <option value="new">新着順</option>
+        <option value="likes">いいね順</option>
+      </select>
+    </label>
+    <label>投稿者の応援クラブ
+      <select id="post-club-filter">
+        <option value="">すべて</option>
+        ${mine ? `<option value="${esc(mine)}">自分のクラブ（${esc(mine)}）</option>` : ''}
+        ${clubs.filter(c => c !== mine).map(c => `<option value="${esc(c)}">${esc(c)}サポ</option>`).join('')}
+      </select>
+    </label>
+  </div>
+  <div id="post-list"></div>`;
+}
+function bindPostControls(posts, showStadium, club) {
+  const list = document.getElementById('post-list');
+  const render = () => {
+    const sort = document.getElementById('post-sort').value;
+    const filter = document.getElementById('post-club-filter').value;
+    let shown = filter ? posts.filter(p => p.author_club === filter) : [...posts];
+    if (sort === 'likes') shown.sort((a, b) => (b.likes - a.likes) || (b.id - a.id));
+    else shown.sort((a, b) => b.id - a.id);
+    list.innerHTML = shown.length
+      ? shown.map(p => postCard(p, showStadium, club)).join('')
+      : '<p>この条件の投稿はまだありません。</p>';
+    bindPostActions();
+  };
+  document.getElementById('post-sort').onchange = render;
+  document.getElementById('post-club-filter').onchange = render;
+  render();
+}
+
 async function viewHome() {
   app.innerHTML = `
     <section class="hero">
@@ -203,10 +245,12 @@ async function viewHome() {
   };
   await ensureStadiumClubMap();
   const { posts } = await api('/api/posts');
-  document.getElementById('feed').innerHTML = posts.length
-    ? posts.map(p => postCard(p, true)).join('')
-    : '<p>まだ投稿がありません。最初の声を届けてみませんか？</p>';
-  bindPostActions();
+  if (!posts.length) {
+    document.getElementById('feed').innerHTML = '<p>まだ投稿がありません。最初の声を届けてみませんか？</p>';
+    return;
+  }
+  document.getElementById('feed').innerHTML = postControlsHtml(posts);
+  bindPostControls(posts, true);
 }
 
 // 都道府県の北→南の順序（JIS都道府県コード順）
@@ -386,8 +430,8 @@ async function viewStadium(id) {
     </section>
     <p><a class="btn club-btn" style="${clubStyle(s.club)}" href="#/post?stadium=${s.id}">このスタジアムの声を投稿する</a></p>
     <h2 class="section-title" style="${clubStyle(s.club)}">行った人の声（${posts.length}件）</h2>
-    <div>${posts.length ? posts.map(p => postCard(p, false, s.club)).join('') : '<p>まだ投稿がありません。</p>'}</div>`;
-  bindPostActions();
+    <div id="stadium-posts">${posts.length ? postControlsHtml(posts) : '<p>まだ投稿がありません。</p>'}</div>`;
+  if (posts.length) bindPostControls(posts, false, s.club);
 }
 
 async function viewPostDetail(id) {
