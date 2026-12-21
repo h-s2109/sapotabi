@@ -1,1 +1,0 @@
-{"description":"サポ旅 公開版MVP — Jリーグアウェイ遠征の生の声を集めるサービス","engines":{"node":">=22.5"},"name":"sapotabi-public","private":true,"scripts":{"start":"node server.js"},"version":"0.1.0"}
